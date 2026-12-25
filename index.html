@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Log Reporter</title>
+  <style>
+    * { box-sizing: border-box } body { margin: 0; background: #f3f6fa; color: #17263c; font: 16px/1.5 system-ui, sans-serif }
+    main { max-width: 960px; margin: 40px auto; padding: 0 20px } h1 { margin-bottom: 4px; letter-spacing: -.04em } h2 { font-size: 1.15rem; margin-top: 0 }
+    .muted { color: #52647b } section { background: white; border: 1px solid #d5deea; border-radius: 14px; padding: 22px; margin: 20px 0 }
+    label { display: block; font-weight: 600; margin: 12px 0 6px } textarea { width: 100%; min-height: 170px; resize: vertical; border: 1px solid #aab9cc; border-radius: 8px; padding: 12px; font: 14px/1.5 Consolas, monospace }
+    button, input { font: inherit } button { border: 1px solid #aab9cc; border-radius: 8px; padding: 9px 15px; background: white; color: #17263c; cursor: pointer }
+    button.primary { background: #1756a9; color: white; border-color: #1756a9 } button:disabled { opacity: .5; cursor: default }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px } .metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(115px,1fr)); gap: 10px }
+    .metric { background: #eef3fa; padding: 12px; border-radius: 8px } .metric strong { display: block; font-size: 1.5rem } pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f7fa; padding: 16px; border-radius: 8px; font: 14px/1.55 Consolas, monospace }
+    #status { min-height: 1.5em } :focus-visible { outline: 3px solid #4389dd; outline-offset: 2px }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Job Log Reporter</h1>
+  <p class="muted">Compare request and transfer counts from a local job log.</p>
+  <section>
+    <h2>Log input</h2>
+    <label for="file">Choose a log file</label>
+    <input id="file" type="file" accept=".log,.txt,text/plain">
+    <label for="log">Or paste log contents</label>
+    <textarea id="log" placeholder="Paste job.log contents here"></textarea>
+    <div class="actions"><button class="primary" id="analyze">Generate report</button><button id="sample">Load sample</button><button id="clear">Clear</button></div>
+    <p id="status" role="status" class="muted"></p>
+  </section>
+  <section id="results" hidden>
+    <h2>Discrepancy report</h2>
+    <div id="metrics" class="metrics"></div>
+    <pre id="report"></pre>
+    <div class="actions"><button id="download">Download report</button><button id="copy">Copy report</button></div>
+  </section>
+  <p class="muted">Logs are processed in this browser. No upload is required.</p>
+</main>
+<script src="analyzer.js"></script>
+<script>
+  const el = id => document.getElementById(id);
+  let source = 'job.log';
+  let report = '';
+  function invalidate() { report = ''; el('results').hidden = true; }
+  el('log').addEventListener('input', invalidate);
+  el('file').addEventListener('change', async () => {
+    const file = el('file').files[0];
+    if (!file) return;
+    try { el('log').value = await file.text(); source = file.name; invalidate(); el('status').textContent = 'File loaded.'; }
+    catch { el('status').textContent = 'Could not read the file.'; }
+  });
+  el('analyze').onclick = () => {
+    try {
+      report = JobReport.analyze(el('log').value, source);
+      el('report').textContent = report;
+      el('metrics').replaceChildren();
+      for (const label of ['Requested', 'Transferred', 'Result', 'Missing transfers']) {
+        const line = report.split('\n').find(s => s.trim().startsWith(label + ':'));
+        const box = document.createElement('div'); box.className = 'metric';
+        const value = document.createElement('strong'); value.textContent = line ? line.split(':').slice(1).join(':').trim() : 'Unknown';
+        box.append(value, document.createTextNode(label)); el('metrics').append(box);
+      }
+      el('results').hidden = false; el('status').textContent = 'Report generated.';
+    } catch (e) { invalidate(); el('status').textContent = e.message; }
+  };
+  el('sample').onclick = () => {
+    source = 'job.log'; el('file').value = '';
+    const ids = ['2819040','2819044','2819049','2819056','2819059','2819062','2819064','2819065','2819066','2819072','2819074','2819075'];
+    const files = ['013G_48','0200_20','053A_48','0600_33','083A_6','1200_4','1300_9','9900_14','9960_44','9961_31','9964_4'];
+    el('log').value = ids.map(id => 'request id is HPPRINTER86-' + id + ' (1 file(s))').join('\n') + '\n\nMultiple Get AUDIT*.pdf from host to the directory reports\n' + files.map(f => 'AUDIT_CA024' + f + '.pdf').join('\n') + '\n\nTransferred 11 files from host\n4247468 bytes in 1 seconds\n';
+    invalidate(); el('status').textContent = 'Sample loaded.';
+  };
+  el('clear').onclick = () => { el('log').value = ''; el('file').value = ''; source = 'job.log'; invalidate(); el('status').textContent = ''; };
+  el('download').onclick = () => {
+    const url = URL.createObjectURL(new Blob([report], {type:'text/plain;charset=utf-8'}));
+    const a = document.createElement('a'); a.href = url; a.download = 'discrepancy-report.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  el('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(report); el('status').textContent = 'Report copied.'; }
+    catch { el('status').textContent = 'Copy unavailable. Select the report text or download it.'; }
+  };
+</script>
+</body>
+</html>
